@@ -130,19 +130,21 @@ function lmul_rev_impl!!(cdC, cdA, cdB, cdα, cdβ)
     mul!(C, A, B, α, β)
 
     function pullback!!(::NoRData)
-        # dA = conj(α) dC Bᴴ on the stored entries, and s = ⟨A B, dC⟩ in the same pass.
+        # dA = conj(α) dC Bᴴ on the stored entries, dB = conj(α) Aᴴ dC and s = ⟨A B, dC⟩ in a single pass.
         # The product has checked the shapes.
         rv, nz, dnz = rowvals(A), nonzeros(A), nonzeros(dA)
         s = zero(eltype(dC))
         @inbounds for k in axes(dC, 2), j in axes(A, 2)
             w = conj(B[j, k])
-            for p in nzrange(A, j)
-                g = dC[rv[p], k] * w
-                dnz[p] += conj(α) * g
-                s += conj(nz[p]) * g
+            r = zero(eltype(dC))
+            @simd for p in nzrange(A, j)
+                c = dC[rv[p], k]
+                dnz[p] += conj(α) * c * w
+                r += conj(nz[p]) * c
             end
+            dB[j, k] += conj(α) * r
+            s += w * r
         end
-        mul!(dB, A', dC, conj(α), true)
         dα = α isa Bool ? NoRData() : project(α, s)
         dβ = β isa Bool ? NoRData() : project(β, dot(D, dC))
 

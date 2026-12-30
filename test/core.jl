@@ -151,10 +151,14 @@ end
                 (real(T) == Float64 ? Float32 : Float64).((0.7, -0.4)),
             )
 
-        A = sprand(rng, T, 7, 5, 0.4)
-        B = ndims_B == 1 ? randn(rng, T, 5) : randn(rng, T, 5, 3)
-        C = ndims_B == 1 ? randn(rng, T, 7) : randn(rng, T, 7, 3)
-        test_rule(rng, mul!, C, A, B, α, β; is_primitive=true, perf_flag=:none)
+        S = sprand(rng, T, 7, 5, 0.4)
+        for A in (S, S', transpose(S))
+            m, n = size(A)
+            cols = ndims_B == 1 ? () : (3,)
+            test_rule(rng, mul!, randn(rng, T, m, cols...), A, randn(rng, T, n, cols...), α, β; is_primitive=true, perf_flag=:none)
+            # the sparse matrix on the right
+            ndims_B == 2 && test_rule(rng, mul!, randn(rng, T, 3, n), randn(rng, T, 3, m), A, α, β; is_primitive=true, perf_flag=:none)
+        end
     end
 
     # Finite differences are not reliable in half precision, so compare with Float64 instead.

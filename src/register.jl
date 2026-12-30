@@ -25,8 +25,13 @@ for SL in SPARSE_MATRIX_TYPES
     @eval Mooncake.rrule!!(::CoDual{typeof(rdivwith!)}, cdX::CoDual{<:AbstractMatrix}, cdA::CoDual{<:$SL}, cdF::CoDual) = rdiv_rev_impl!!(cdX, cdA, cdF)
 end
 
-# The five-argument `mul!(C, A, B, α, β)`, for a `SparseMatrixCSC` `A` with the element types
-# and coefficients of Mooncake's rule for dense `mul!`.
-@is_primitive MinimalCtx Tuple{typeof(mul!), StridedVecOrMat{T}, SparseMatrixCSC{T}, StridedVecOrMat{T}, Coefficient{T}, Coefficient{T}} where {T <: Union{BlasFloat, HalfFloat}}
-Mooncake.frule!!(::Dual{typeof(mul!)}, cdC::Dual{<:StridedVecOrMat{T}}, cdA::Dual{<:SparseMatrixCSC{T}}, cdB::Dual{<:StridedVecOrMat{T}}, cdα::Dual{<:Coefficient{T}}, cdβ::Dual{<:Coefficient{T}}) where {T <: Union{BlasFloat, HalfFloat}} = lmul_fwd_impl!!(cdC, cdA, cdB, cdα, cdβ)
-Mooncake.rrule!!(::CoDual{typeof(mul!)}, cdC::CoDual{<:StridedVecOrMat{T}}, cdA::CoDual{<:SparseMatrixCSC{T}}, cdB::CoDual{<:StridedVecOrMat{T}}, cdα::CoDual{<:Coefficient{T}}, cdβ::CoDual{<:Coefficient{T}}) where {T <: Union{BlasFloat, HalfFloat}} = lmul_rev_impl!!(cdC, cdA, cdB, cdα, cdβ)
+# The five-argument `mul!(C, A, B, α, β)`, where `A` or `B` is a `SparseMatrixCSC` or its adjoint
+# or transpose, with the element types and coefficients of Mooncake's rule for dense `mul!`.
+for (C, A, B) in (
+        (:StridedVecOrMat, :MaybeAdjOrTransSparse, :StridedVecOrMat),
+        (:StridedMatrix, :StridedMatrix, :MaybeAdjOrTransSparse),
+    )
+    @eval @is_primitive MinimalCtx Tuple{typeof(mul!), $C{T}, $A{T}, $B{T}, Coefficient{T}, Coefficient{T}} where {T <: MulFloat}
+    @eval Mooncake.frule!!(::Dual{typeof(mul!)}, cdC::Dual{<:$C{T}}, cdA::Dual{<:$A{T}}, cdB::Dual{<:$B{T}}, cdα::Dual{<:Coefficient{T}}, cdβ::Dual{<:Coefficient{T}}) where {T <: MulFloat} = mul_fwd_impl!!(cdC, cdA, cdB, cdα, cdβ)
+    @eval Mooncake.rrule!!(::CoDual{typeof(mul!)}, cdC::CoDual{<:$C{T}}, cdA::CoDual{<:$A{T}}, cdB::CoDual{<:$B{T}}, cdα::CoDual{<:Coefficient{T}}, cdβ::CoDual{<:Coefficient{T}}) where {T <: MulFloat} = mul_rev_impl!!(cdC, cdA, cdB, cdα, cdβ)
+end

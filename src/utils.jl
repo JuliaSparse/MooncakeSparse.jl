@@ -25,6 +25,12 @@ function toarray(X::SparseMatrixCSC, dX)
     return SparseMatrixCSC{eltype(dnzval), eltype(X.colptr)}(X.m, X.n, X.colptr, X.rowval, dnzval)
 end
 
+# Position in `A` of the stored entry `(i, j)` of `parent(A)`, and its value in `A`.
+position(::AbstractSparseMatrix, i, j) = (i, j)
+position(::AdjOrTrans, i, j) = (j, i)
+value(::AbstractMatrix, x) = x
+value(::Adjoint, x) = conj(x)
+
 # The cotangent of the coefficient `x` has its type, so it is real for a real `x`.
 function project(x, dx)
     return oftype(x, x isa Real ? real(dx) : dx)
@@ -67,6 +73,10 @@ function primaltangent(x::Dual{<:AbstractArray})
     dX = tangent(x)
     return (X, toarray(X, dX))
 end
+
+# Primal and tangent of a factor of the five-argument `mul!`.
+factor(x) = primaltangent(x)
+factor(x::Union{CoDual{<:StridedArray}, Dual{<:StridedArray}}) = arrayify(x)
 
 function tflip(::Val{:N})
     return Val(:T)

@@ -24,6 +24,7 @@ using Mooncake: @is_primitive, MinimalCtx, CoDual, Dual, NoRData, NoFData, prima
 else
     const HalfFloat = Float16
 end
+const MulFloat = Union{BlasFloat, HalfFloat}
 
 # As in Mooncake's rule for dense `mul!`, a coefficient is a `Bool`, a float, or of the
 # element type of the arrays.

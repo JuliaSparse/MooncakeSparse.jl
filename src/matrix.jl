@@ -125,20 +125,42 @@ end
 #
 # The cotangent of the sparse factor is updated only on its stored entries. Return
 # s = ⟨A B, dC⟩, the cotangent of α.
-function mul_pullback!(dA::MaybeAdjOrTransSparse, dB::StridedVecOrMat, A::MaybeAdjOrTransSparse, B::StridedVecOrMat, dC, α)
+function mul_pullback!(dA::SparseMatrixCSC, dB::StridedVecOrMat, A::SparseMatrixCSC, B::StridedVecOrMat, dC, α)
+    rv, nz, dnz = rowvals(A), nonzeros(A), nonzeros(dA)
+    s = zero(eltype(dC))
+
+    @inbounds for k in axes(dC, 2), j in axes(A, 2)
+        w = conj(B[j, k])
+        q = zero(eltype(dC))
+        @simd for p in nzrange(A, j)
+            c = dC[rv[p], k]
+            dnz[p] += conj(α) * c * w
+            q += conj(nz[p]) * c
+        end
+        dB[j, k] += conj(α) * q
+        s += w * q
+    end
+
+    return s
+end
+
+function mul_pullback!(dA::AdjOrTransSparse, dB::StridedVecOrMat, A::AdjOrTransSparse, B::StridedVecOrMat, dC, α)
     P, dnz = parent(A), nonzeros(parent(dA))
     rv, nz = rowvals(P), nonzeros(P)
     s = zero(eltype(dC))
 
     @inbounds for k in axes(dC, 2), j in axes(P, 2)
+        c = dC[j, k]
+        w = conj(α) * c
+        q = zero(eltype(dC))
         @simd for p in nzrange(P, j)
-            r, c = position(A, rv[p], j)
-            g = conj(α) * dC[r, k]
+            i = rv[p]
             h = conj(value(A, nz[p]))
-            dnz[p] += value(A, g * conj(B[c, k]))
-            dB[c, k] += h * g
-            s += h * dC[r, k] * conj(B[c, k])
+            dnz[p] += value(A, w * conj(B[i, k]))
+            dB[i, k] += w * h
+            q += h * conj(B[i, k])
         end
+        s += c * q
     end
 
     return s

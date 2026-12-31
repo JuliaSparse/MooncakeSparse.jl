@@ -24,3 +24,14 @@ for SL in SPARSE_MATRIX_TYPES
     @eval Mooncake.frule!!(::Dual{typeof(rdivwith!)}, cdX::Dual{<:AbstractMatrix}, cdA::Dual{<:$SL}, cdF::Dual) = rdiv_fwd_impl!!(cdX, cdA, cdF)
     @eval Mooncake.rrule!!(::CoDual{typeof(rdivwith!)}, cdX::CoDual{<:AbstractMatrix}, cdA::CoDual{<:$SL}, cdF::CoDual) = rdiv_rev_impl!!(cdX, cdA, cdF)
 end
+
+# The five-argument `mul!(C, A, B, α, β)`, where `A` or `B` is a `SparseMatrixCSC` or its adjoint
+# or transpose, with the element types and coefficients of Mooncake's rule for dense `mul!`.
+for (C, A, B) in (
+        (:StridedVecOrMat, :MaybeAdjOrTransSparse, :StridedVecOrMat),
+        (:StridedMatrix, :StridedMatrix, :MaybeAdjOrTransSparse),
+    )
+    @eval @is_primitive MinimalCtx Tuple{typeof(mul!), $C{T}, $A{T}, $B{T}, Coefficient{T}, Coefficient{T}} where {T <: MulFloat}
+    @eval Mooncake.frule!!(::Dual{typeof(mul!)}, cdC::Dual{<:$C{T}}, cdA::Dual{<:$A{T}}, cdB::Dual{<:$B{T}}, cdα::Dual{<:Coefficient{T}}, cdβ::Dual{<:Coefficient{T}}) where {T <: MulFloat} = mul_fwd_impl!!(cdC, cdA, cdB, cdα, cdβ)
+    @eval Mooncake.rrule!!(::CoDual{typeof(mul!)}, cdC::CoDual{<:$C{T}}, cdA::CoDual{<:$A{T}}, cdB::CoDual{<:$B{T}}, cdα::CoDual{<:Coefficient{T}}, cdβ::CoDual{<:Coefficient{T}}) where {T <: MulFloat} = mul_rev_impl!!(cdC, cdA, cdB, cdα, cdβ)
+end

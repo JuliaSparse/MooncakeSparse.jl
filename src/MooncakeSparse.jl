@@ -15,7 +15,7 @@ using Base.Order: Forward
 
 using Mooncake
 using Mooncake: @is_primitive, MinimalCtx, CoDual, Dual, NoRData, NoFData, primal, tangent,
-                Tangent, FData, FriendlyTangentCache, AsCustomised,
+                Tangent, MutableTangent, FData, FriendlyTangentCache, AsCustomised,
                 friendly_tangent_cache, tangent_to_friendly_internal!!, zero_rdata, arrayify
 
 # The element types of Mooncake's rule for dense `mul!`.

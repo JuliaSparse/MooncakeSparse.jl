@@ -1,4 +1,4 @@
-function tangentdata(x::Tangent)
+function tangentdata(x::Union{Tangent, MutableTangent})
     return tangentdata(x.fields)
 end
 

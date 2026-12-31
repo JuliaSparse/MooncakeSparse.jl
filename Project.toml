@@ -16,7 +16,7 @@ GPUArrays = "0c68f7d7-f131-5f86-a1c3-88cf8149b2d7"
 MooncakeSparseGPUArraysExt = "GPUArrays"
 
 [compat]
-GPUArrays = "12.4"
+GPUArrays = "12.4, 13"
 LinearAlgebra = "1"
 Mooncake = "0.5.25"
 SparseArrays = "1"

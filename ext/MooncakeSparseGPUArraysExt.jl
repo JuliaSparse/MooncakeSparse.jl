@@ -1,28 +1,32 @@
 module MooncakeSparseGPUArraysExt
 
-using GPUArrays: AbstractGPUArray, AbstractGPUSparseMatrixCSC, AbstractGPUSparseMatrixCSR
+using GPUArrays: GPUArrays, AbstractGPUMatrix, AbstractGPUVecOrMat
 using LinearAlgebra: Adjoint, dot, mul!
-using Mooncake: Mooncake, @is_primitive, CoDual, Dual, MinimalCtx, get_tangent_field
-using MooncakeSparse: MooncakeSparse, Coefficient, MulFloat, mul_fwd_impl!!, mul_rev_impl!!
+using Mooncake: Mooncake, @is_primitive, CoDual, Dual, MinimalCtx
+using MooncakeSparse: MooncakeSparse, Coefficient, MulFloat, mul_fwd_impl!!, mul_rev_impl!!, tangentdata
 using SparseArrays: nonzeros
 
-const GPUVecOrMat{T} = Union{AbstractGPUArray{T, 1}, AbstractGPUArray{T, 2}}
-const GPUMatrix{T} = AbstractGPUArray{T, 2}
-const GPUSparse{T} = Union{AbstractGPUSparseMatrixCSC{T}, AbstractGPUSparseMatrixCSR{T}}
-const MaybeAdjGPUSparse{T} = Union{GPUSparse{T}, Adjoint{T, <:GPUSparse{T}}}
-
-function MooncakeSparse.toarray(X::M, dX) where {M <: AbstractGPUSparseMatrixCSC}
-    return M(X.colPtr, X.rowVal, get_tangent_field(dX, :nzVal), size(X))
+# The formats are concrete types since GPUArrays 13.
+@static if isdefined(GPUArrays, :GPUSparseMatrixCSC)
+    using GPUArrays: GPUSparseMatrixCSC, GPUSparseMatrixCSR
+else
+    using GPUArrays: AbstractGPUSparseMatrixCSC as GPUSparseMatrixCSC, AbstractGPUSparseMatrixCSR as GPUSparseMatrixCSR
 end
 
-function MooncakeSparse.toarray(X::M, dX) where {M <: AbstractGPUSparseMatrixCSR}
-    return M(X.rowPtr, X.colVal, get_tangent_field(dX, :nzVal), size(X))
+const GPUSparse{T} = Union{GPUSparseMatrixCSC{T}, GPUSparseMatrixCSR{T}}
+const MaybeAdjGPUSparse{T} = Union{GPUSparse{T}, Adjoint{T, <:GPUSparse{T}}}
+
+structure(X::GPUSparseMatrixCSC) = (X.colPtr, X.rowVal)
+structure(X::GPUSparseMatrixCSR) = (X.rowPtr, X.colVal)
+
+function MooncakeSparse.toarray(X::M, dX) where {M <: GPUSparse}
+    return Base.typename(M).wrapper(structure(X)..., tangentdata(dX).nzVal, size(X))
 end
 
 # Rows and columns of the stored entries. The compressed ones are found inside the kernel.
 expand(ptr, inds) = Broadcast.broadcasted(searchsortedlast, Ref(ptr), eachindex(inds))
-indices(A::AbstractGPUSparseMatrixCSC) = (A.rowVal, expand(A.colPtr, A.rowVal))
-indices(A::AbstractGPUSparseMatrixCSR) = (expand(A.rowPtr, A.colVal), A.colVal)
+indices(A::GPUSparseMatrixCSC) = (A.rowVal, expand(A.colPtr, A.rowVal))
+indices(A::GPUSparseMatrixCSR) = (expand(A.rowPtr, A.colVal), A.colVal)
 indices(A::Adjoint) = reverse(indices(parent(A)))
 
 # Entry (i, j) of X Yᴴ and of Xᴴ Y.
@@ -62,19 +66,19 @@ function update_dense!(dX, X, A, B, α::Bool)
     return zero(eltype(dX))
 end
 
-function MooncakeSparse.mul_pullback!(dA::MaybeAdjGPUSparse, dB::GPUVecOrMat, A::MaybeAdjGPUSparse, B::GPUVecOrMat, dC, α)
+function MooncakeSparse.mul_pullback!(dA::MaybeAdjGPUSparse, dB::AbstractGPUVecOrMat, A::MaybeAdjGPUSparse, B::AbstractGPUVecOrMat, dC, α)
     update_entries!(dA, outer, dC, B, conj(α))
     return update_dense!(dB, B, A', dC, α)
 end
 
-function MooncakeSparse.mul_pullback!(dA::GPUMatrix, dB::MaybeAdjGPUSparse, A::GPUMatrix, B::MaybeAdjGPUSparse, dC, α)
+function MooncakeSparse.mul_pullback!(dA::AbstractGPUMatrix, dB::MaybeAdjGPUSparse, A::AbstractGPUMatrix, B::MaybeAdjGPUSparse, dC, α)
     update_entries!(dB, inner, A, dC, conj(α))
     return update_dense!(dA, A, dC, B', α)
 end
 
 for (C, A, B) in (
-        (:GPUVecOrMat, :MaybeAdjGPUSparse, :GPUVecOrMat),
-        (:GPUMatrix, :GPUMatrix, :MaybeAdjGPUSparse),
+        (:AbstractGPUVecOrMat, :MaybeAdjGPUSparse, :AbstractGPUVecOrMat),
+        (:AbstractGPUMatrix, :AbstractGPUMatrix, :MaybeAdjGPUSparse),
     )
     @eval @is_primitive MinimalCtx Tuple{typeof(mul!), $C{T}, $A{T}, $B{T}, Coefficient{T}, Coefficient{T}} where {T <: MulFloat}
     @eval Mooncake.frule!!(::Dual{typeof(mul!)}, cdC::Dual{<:$C{T}}, cdA::Dual{<:$A{T}}, cdB::Dual{<:$B{T}}, cdα::Dual{<:Coefficient{T}}, cdβ::Dual{<:Coefficient{T}}) where {T <: MulFloat} = mul_fwd_impl!!(cdC, cdA, cdB, cdα, cdβ)

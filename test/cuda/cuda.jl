@@ -43,3 +43,29 @@ same(x::Number, y::Number) = x ≈ y
     norm2 = sum(x -> x isa Mooncake.NoTangent ? 0.0 : sum(abs2, x), (dC, nonzeros(toarray(S, dS)), dB, dα, dβ))
     @test derivative(loss, (CuArray(C), gS, CuArray(B), α, β), gradients) ≈ norm2
 end
+
+@testset "Sums and scalings, $(nameof(G)), $T, x=$x" for G in (CuSparseMatrixCSC, CuSparseMatrixCSR), T in (Float64, ComplexF64), x in (T(0.7), 0.0, 2)
+    A, B, W = sprandn(T, 7, 5, 0.4), sprandn(T, 7, 5, 0.4), randn(T, 5, 3)
+    loss(A, B, x, W) = sum(abs2, (x * A - B / 3 + A * x + B / (x + 1)) * W)
+    dA, dB, dx = gradient(loss, A, B, x, W)
+    gA, gB = G(A), G(B)
+    gdA, gdB, gdx = gradient(loss, gA, gB, x, CuArray(W))
+    @test SparseMatrixCSC(toarray(gA, gdA)) ≈ toarray(A, dA)
+    @test SparseMatrixCSC(toarray(gB, gdB)) ≈ toarray(B, dB)
+    @test x isa Int ? gdx == dx : gdx ≈ dx
+    norm2 = sum(x -> x isa Mooncake.NoTangent ? 0.0 : sum(abs2, x), (nonzeros(toarray(A, dA)), nonzeros(toarray(B, dB)), dx))
+    @test derivative(loss, (gA, gB, x, CuArray(W)), (gdA, gdB, gdx, CUDA.zeros(T, 5, 3))) ≈ norm2
+end
+
+@testset "Product of sparse matrices, $(nameof(G)), $T" for G in (CuSparseMatrixCSC, CuSparseMatrixCSR), T in (Float64, ComplexF64)
+    A, B, W = sprandn(T, 7, 5, 0.4), sprandn(T, 5, 6, 0.3), randn(T, 6, 3)
+    for (X, Y, f) in ((A, B, (X, Y, W) -> sum(abs2, (X * Y) * W)), (sparse(A'), B, (X, Y, W) -> sum(abs2, (X' * Y) * W)), (A, sparse(B'), (X, Y, W) -> sum(abs2, (X * Y') * W)))
+        dX, dY, _ = gradient(f, X, Y, W)
+        gX, gY = G(X), G(Y)
+        gdX, gdY, _ = gradient(f, gX, gY, CuArray(W))
+        @test SparseMatrixCSC(toarray(gX, gdX)) ≈ toarray(X, dX)
+        @test SparseMatrixCSC(toarray(gY, gdY)) ≈ toarray(Y, dY)
+        norm2 = sum(abs2, nonzeros(toarray(X, dX))) + sum(abs2, nonzeros(toarray(Y, dY)))
+        @test derivative(f, (gX, gY, CuArray(W)), (gdX, gdY, CUDA.zeros(T, 6, 3))) ≈ norm2
+    end
+end

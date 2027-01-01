@@ -187,3 +187,30 @@ end
     end
 end
 
+@testset "Operations that build a sparse matrix" begin
+    rng = Xoshiro(123)
+
+    @testset "$TA, $TB" for (TA, TB) in ((Float64, Float64), (ComplexF64, ComplexF64), (Float64, ComplexF64), (ComplexF64, Float64), (Float32, Float32))
+        A, B = sprandn(rng, TA, 7, 5, 0.4), sprandn(rng, TB, 7, 5, 0.4)
+        for op in (+, -, kron)
+            test_rule(rng, op, A, B; is_primitive=true, perf_flag=:none)
+        end
+        for x in (randn(rng, TB), randn(rng, real(TB)), 2, true, -1im)
+            test_rule(rng, *, x, A; is_primitive=true, perf_flag=:none)
+            test_rule(rng, *, A, x; is_primitive=true, perf_flag=:none)
+            test_rule(rng, /, A, x; is_primitive=true, perf_flag=:none)
+        end
+    end
+
+    # SparseArrays doesn't store the zeros of these results.
+    @testset "The results keep the stored zeros" begin
+        A, B = sprandn(rng, 7, 5, 0.4), sprandn(rng, 7, 5, 0.4)
+        x = randn(rng, 7)
+        y = randn(rng, 5)
+        f(p) = dot(x, (p[1] * A + p[2] * B - p[3] * A) * y)
+        for p in ([0.0, 1.0, 2.0], [1.0, 0.0, 1.0], zeros(3))
+            _, (_, dp) = value_and_gradient!!(prepare_gradient_cache(f, p), f, p)
+            @test dp ≈ [dot(x, A, y), dot(x, B, y), -dot(x, A, y)]
+        end
+    end
+end

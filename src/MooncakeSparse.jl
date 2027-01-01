@@ -16,7 +16,8 @@ using Base.Order: Forward
 using Mooncake
 using Mooncake: @is_primitive, MinimalCtx, CoDual, Dual, NoRData, NoFData, primal, tangent,
                 Tangent, MutableTangent, FData, FriendlyTangentCache, AsCustomised,
-                friendly_tangent_cache, tangent_to_friendly_internal!!, zero_rdata, arrayify
+                friendly_tangent_cache, tangent_to_friendly_internal!!, zero_rdata, arrayify,
+                zero_dual, zero_fcodual
 
 # The element types of Mooncake's rule for dense `mul!`.
 @static if isdefined(Core, :BFloat16)
@@ -55,5 +56,6 @@ include("utils.jl")
 include("friendly.jl")
 include("matrix.jl")
 include("register.jl")
+include("constructors.jl")
 
 end # module MooncakeSparse

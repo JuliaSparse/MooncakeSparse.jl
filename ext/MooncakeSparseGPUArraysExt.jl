@@ -23,33 +23,26 @@ function MooncakeSparse.toarray(X::M, dX) where {M <: GPUSparse}
     return Base.typename(M).wrapper(structure(X)..., tangentdata(dX).nzVal, size(X))
 end
 
-# Rows and columns of the stored entries. The compressed ones are found inside the kernel.
-expand(ptr, inds) = Broadcast.broadcasted(searchsortedlast, Ref(ptr), eachindex(inds))
-indices(A::GPUSparseMatrixCSC) = (A.rowVal, expand(A.colPtr, A.rowVal))
-indices(A::GPUSparseMatrixCSR) = (expand(A.rowPtr, A.colVal), A.colVal)
+# The stored entries as a row, and their rows and columns. The compressed ones are found inside the kernel.
+entries(A) = reshape(nonzeros(A), 1, :)
+expand(ptr, inds) = Broadcast.broadcasted(searchsortedlast, Ref(ptr), transpose(eachindex(inds)))
+indices(A::GPUSparseMatrixCSC) = (transpose(A.rowVal), expand(A.colPtr, A.rowVal))
+indices(A::GPUSparseMatrixCSR) = (expand(A.rowPtr, A.colVal), transpose(A.colVal))
 indices(A::Adjoint) = reverse(indices(parent(A)))
 
-# Entry (i, j) of X Yᴴ and of Xᴴ Y.
-function outer(X, Y, i, j)
-    s = zero(eltype(X))
-    for k in axes(X, 2)
-        s += @inbounds X[i, k] * conj(Y[j, k])
-    end
-    return s
-end
+# Terms of the entry (i, j) of X Yᴴ and of Xᴴ Y.
+outer(k, X, Y, i, j) = @inbounds X[i, k] * conj(Y[j, k])
+inner(k, X, Y, i, j) = @inbounds conj(X[k, i]) * Y[k, j]
 
-function inner(X, Y, i, j)
-    s = zero(eltype(X))
-    for k in axes(X, 1)
-        s += @inbounds conj(X[k, i]) * Y[k, j]
-    end
-    return s
-end
-
-function update_entries!(dA, entry, X, Y, α)
-    rows, cols = indices(dA)
+function update_entries!(dA, term, ks, X, Y, α)
     f = dA isa Adjoint ? conj : identity
-    nonzeros(parent(dA)) .+= f.(α .* entry.(Ref(X), Ref(Y), rows, cols))
+    dx = entries(parent(dA))
+    terms = Broadcast.broadcasted(term, ks, Ref(X), Ref(Y), indices(dA)...)
+    if length(ks) == 1
+        dx .+= f.(α .* terms)
+    else
+        Base.mapreducedim!(t -> f(α * t), +, dx, Broadcast.instantiate(terms))
+    end
     return dA
 end
 
@@ -67,12 +60,12 @@ function update_dense!(dX, X, A, B, α::Bool)
 end
 
 function MooncakeSparse.mul_pullback!(dA::MaybeAdjGPUSparse, dB::AbstractGPUVecOrMat, A::MaybeAdjGPUSparse, B::AbstractGPUVecOrMat, dC, α)
-    update_entries!(dA, outer, dC, B, conj(α))
+    update_entries!(dA, outer, axes(B, 2), dC, B, conj(α))
     return update_dense!(dB, B, A', dC, α)
 end
 
 function MooncakeSparse.mul_pullback!(dA::AbstractGPUMatrix, dB::MaybeAdjGPUSparse, A::AbstractGPUMatrix, B::MaybeAdjGPUSparse, dC, α)
-    update_entries!(dB, inner, A, dC, conj(α))
+    update_entries!(dB, inner, axes(A, 1), A, dC, conj(α))
     return update_dense!(dA, A, dC, B', α)
 end
 
